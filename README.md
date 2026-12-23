@@ -4,126 +4,30 @@ A production-grade platform for deploying and managing Trino and Spark clusters 
 
 ---
 
-## System Architecture
-
 ```mermaid
-graph TB
-    subgraph CLIENT["🖥️ Client Layer"]
-        CLI["DBQP CLI Tool<br/>(Go Binary)"]
-        API["REST API<br/>(kubectl proxy)"]
-    end
+flowchart TD
+    cli["DBQP CLI Tool<br/>Go: create, scale, delete, status, benchmark, logs commands"]
 
-    subgraph K8S["☸️ Kubernetes Control Plane"]
-        direction TB
-        APISERVER["kube-apiserver"]
-        CRD["Custom Resource Definitions<br/>TrinoCluster | SparkCluster"]
-        OPERATOR["DBQP Operator<br/>(Reconciliation Loop)"]
-        HPA["Horizontal Pod Autoscaler"]
-        CONFIGMAP["ConfigMaps<br/>(Engine Configs)"]
-    end
+    cli --> k8s["Kubernetes Cluster Management"]
 
-    subgraph COMPUTE["⚡ Compute Layer (Stateless, Autoscaled)"]
+    subgraph k8s ["Kubernetes Cluster Management"]
         direction LR
-        subgraph TRINO["Trino Cluster"]
-            TC["Coordinator<br/>8GB / 4 vCPU"]
-            TW1["Worker 1"]
-            TW2["Worker 2"]
-            TWN["Worker N"]
-        end
-        subgraph SPARK["Spark Cluster"]
-            SM["Driver<br/>8GB / 4 vCPU"]
-            SE1["Executor 1"]
-            SE2["Executor 2"]
-            SEN["Executor N"]
-        end
+        tr["Trino Cluster<br/>Coordinator<br/>Workers<br/>Services"]
+        sp["Spark Cluster<br/>Master<br/>Workers<br/>Services"]
+        op["Custom Operator (CRDs)<br/>TrinoCluster<br/>SparkCluster"]
+        hpa["HPA (Scaling)<br/>ConfigMaps<br/>StatefulSets"]
+        probes["Liveness Probes<br/>Readiness Probes<br/>Resource Limits"]
+        health["Health Checks<br/>Monitoring<br/>Logging"]
     end
 
-    subgraph STORAGE["💾 Disaggregated Storage Layer"]
-        MINIO["MinIO S3<br/>(Object Storage)"]
-        HIVE["Hive Metastore<br/>(Table Metadata)"]
-        PV["Persistent Volumes<br/>(StatefulSets)"]
+    k8s --> storage["Disaggregated Storage Layer (S3 / MinIO)"]
+
+    subgraph storage ["Disaggregated Storage Layer (S3 / MinIO)"]
+        direction LR
+        minio["MinIO S3<br/>(Data)"]
+        hive["Hive Metastore<br/>(Metadata)"]
+        prom["Prometheus<br/>(Monitoring)"]
     end
-
-    subgraph OBSERVE["📊 Observability"]
-        PROM["Prometheus<br/>(Metrics)"]
-        HEALTH["Health Checks<br/>(Liveness + Readiness)"]
-        LOGS["Log Aggregation<br/>(stdout/stderr)"]
-    end
-
-    CLI --> APISERVER
-    API --> APISERVER
-    APISERVER --> CRD
-    CRD --> OPERATOR
-    OPERATOR --> TRINO
-    OPERATOR --> SPARK
-    HPA --> TW1 & TW2 & TWN
-    HPA --> SE1 & SE2 & SEN
-    CONFIGMAP --> TC & SM
-
-    TC --> MINIO
-    TC --> HIVE
-    SM --> MINIO
-    SM --> HIVE
-    MINIO --> PV
-
-    PROM --> TC & SM & TW1 & SE1
-    HEALTH --> TC & SM
-
-    classDef client fill:#1a1a2e,stroke:#e94560,color:#fff,stroke-width:2px
-    classDef k8s fill:#0f3460,stroke:#533483,color:#fff,stroke-width:2px
-    classDef compute fill:#16213e,stroke:#0f3460,color:#e94560,stroke-width:2px
-    classDef storage fill:#1a1a2e,stroke:#533483,color:#fff,stroke-width:2px
-    classDef observe fill:#0f3460,stroke:#e94560,color:#fff,stroke-width:2px
-
-    class CLI,API client
-    class APISERVER,CRD,OPERATOR,HPA,CONFIGMAP k8s
-    class TC,TW1,TW2,TWN,SM,SE1,SE2,SEN compute
-    class MINIO,HIVE,PV storage
-    class PROM,HEALTH,LOGS observe
-```
-
----
-
-## Cluster Lifecycle & Autoscaling Flow
-
-```mermaid
-sequenceDiagram
-    participant User as 👤 User (CLI)
-    participant API as ☸️ K8s API
-    participant Op as 🔄 DBQP Operator
-    participant HPA as 📈 HPA Controller
-    participant Pods as 🟢 Worker Pods
-    participant S3 as 💾 MinIO S3
-
-    User->>API: dbqp create --engine trino --workers 5
-    API->>Op: TrinoCluster CR created
-    Op->>Op: Reconcile: desired=5, current=0
-    Op->>Pods: Create Coordinator Pod
-    Op->>Pods: Create Worker Pods (1..5)
-    Pods->>S3: Mount S3 catalog (Hive Metastore)
-    Op->>API: Status: RUNNING, workers=5
-
-    Note over User,S3: Cluster is live, executing queries
-
-    User->>API: dbqp scale --min 2 --max 10 --cpu 70%
-    API->>HPA: Create HPA (targetCPU=70%)
-
-    Note over HPA,Pods: Traffic spike detected
-
-    HPA->>HPA: Avg CPU = 85% > target 70%
-    HPA->>Pods: Scale 5 → 8 workers
-    Pods-->>HPA: 8 pods running, CPU stabilized
-
-    Note over HPA,Pods: Traffic drops overnight
-
-    HPA->>HPA: Avg CPU = 20% < target 70%
-    HPA->>Pods: Scale 8 → 2 workers (minReplicas)
-    Pods-->>HPA: 2 pods running, cost optimized
-
-    User->>API: dbqp delete trino-1234567890
-    API->>Op: TrinoCluster CR deleted
-    Op->>Pods: Graceful shutdown (all pods)
-    Op->>API: Status: DELETED
 ```
 
 ---
