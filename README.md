@@ -4,38 +4,30 @@ A production-grade platform for deploying and managing Trino and Spark clusters 
 
 ## Architecture Overview
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                      DBQP CLI Tool                              │
-│  (Go: create, scale, delete, status, benchmark, logs commands)  │
-└──────────────────────────┬──────────────────────────────────────┘
-                           │
-                           ▼
-┌─────────────────────────────────────────────────────────────────┐
-│              Kubernetes Cluster Management                       │
-├─────────────────────────────────────────────────────────────────┤
-│  ┌─────────────────┐  ┌─────────────────┐  ┌──────────────────┐│
-│  │  Trino Cluster  │  │  Spark Cluster  │  │  Custom Operator ││
-│  │  - Coordinator  │  │  - Master       │  │  (CRDs)          ││
-│  │  - Workers      │  │  - Workers      │  │  - TrinoCluster  ││
-│  │  - Services     │  │  - Services     │  │  - SparkCluster  ││
-│  └─────────────────┘  └─────────────────┘  └──────────────────┘│
-│  ┌─────────────────┐  ┌─────────────────┐  ┌──────────────────┐│
-│  │ HPA (Scaling)   │  │ Liveness Probes │  │ Health Checks    ││
-│  │ ConfigMaps      │  │ Readiness Probes│  │ Monitoring       ││
-│  │ StatefulSets    │  │ Resource Limits │  │ Logging          ││
-│  └─────────────────┘  └─────────────────┘  └──────────────────┘│
-└─────────────────────────────────────────────────────────────────┘
-                           │
-                           ▼
-┌─────────────────────────────────────────────────────────────────┐
-│        Disaggregated Storage Layer (S3/MinIO)                   │
-├─────────────────────────────────────────────────────────────────┤
-│  ┌──────────────────┐  ┌──────────────────┐  ┌───────────────┐ │
-│  │   MinIO S3       │  │ Hive Metastore   │  │ Prometheus    │ │
-│  │   (Data)         │  │ (Metadata)       │  │ (Monitoring)  │ │
-│  └──────────────────┘  └──────────────────┘  └───────────────┘ │
-└─────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TD
+    cli["DBQP CLI Tool<br/>Go: create, scale, delete, status, benchmark, logs commands"]
+
+    cli --> k8s["Kubernetes Cluster Management"]
+
+    subgraph k8s ["Kubernetes Cluster Management"]
+        direction LR
+        tr["Trino Cluster<br/>Coordinator<br/>Workers<br/>Services"]
+        sp["Spark Cluster<br/>Master<br/>Workers<br/>Services"]
+        op["Custom Operator (CRDs)<br/>TrinoCluster<br/>SparkCluster"]
+        hpa["HPA (Scaling)<br/>ConfigMaps<br/>StatefulSets"]
+        probes["Liveness Probes<br/>Readiness Probes<br/>Resource Limits"]
+        health["Health Checks<br/>Monitoring<br/>Logging"]
+    end
+
+    k8s --> storage["Disaggregated Storage Layer (S3 / MinIO)"]
+
+    subgraph storage ["Disaggregated Storage Layer (S3 / MinIO)"]
+        direction LR
+        minio["MinIO S3<br/>(Data)"]
+        hive["Hive Metastore<br/>(Metadata)"]
+        prom["Prometheus<br/>(Monitoring)"]
+    end
 ```
 
 ## Features
